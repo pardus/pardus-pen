@@ -21,6 +21,7 @@ Architecture: any
 Recommends: qt6-translations-l10n
 #Recommends: qttranslations5-l10n
 Depends: ${shlibs:Depends},
-         ${misc:Depends}
+         ${misc:Depends},
+         qt6-svg-plugins
 Description: Pen for pardus.
  Fast, usefull tool for drawing on screen.
