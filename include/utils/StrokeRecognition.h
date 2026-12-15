@@ -10,13 +10,18 @@
 namespace StrokeRecognitionConstants {
 constexpr int RESAMPLE_POINTS = 64;
 constexpr float MIN_CHANGE_DEGREE = 12.0f;
-constexpr float STRONG_REGION_TURN = 60.0f;
+constexpr float STRONG_REGION_TURN = 50.0f;
 constexpr float ANGLE_THRESHOLD = 45.0f;
 constexpr float MIN_SCORE = 75.0f;
 constexpr int TOTAL_GROUP = 8;
 constexpr float ERROR_SCALE = 2.0f;
 constexpr float CIRCLE_ANGLE_THRESHOLD = 60.0f;
 constexpr float NOISE_TRESHOLD = 400.0f;
+constexpr int CORNER_CHORD_SPAN = 2;
+constexpr float CIRCLE_CORNER_PENALTY = 5.0f;
+constexpr float RECT_MIN_FILL = 0.80f;
+constexpr float RECT_MIN_CLOSURE = 60.0f;
+constexpr int RECT_MIN_CORNERS = 2;
 }
 
 inline constexpr int RESAMPLE_POINTS = StrokeRecognitionConstants::RESAMPLE_POINTS;
@@ -28,6 +33,11 @@ inline constexpr int TOTAL_GROUP = StrokeRecognitionConstants::TOTAL_GROUP;
 inline constexpr float ERROR_SCALE = StrokeRecognitionConstants::ERROR_SCALE;
 inline constexpr float CIRCLE_ANGLE_THRESHOLD = StrokeRecognitionConstants::CIRCLE_ANGLE_THRESHOLD;
 inline constexpr float NOISE_TRESHOLD = StrokeRecognitionConstants::NOISE_TRESHOLD;
+inline constexpr int CORNER_CHORD_SPAN = StrokeRecognitionConstants::CORNER_CHORD_SPAN;
+inline constexpr float CIRCLE_CORNER_PENALTY = StrokeRecognitionConstants::CIRCLE_CORNER_PENALTY;
+inline constexpr float RECT_MIN_FILL = StrokeRecognitionConstants::RECT_MIN_FILL;
+inline constexpr float RECT_MIN_CLOSURE = StrokeRecognitionConstants::RECT_MIN_CLOSURE;
+inline constexpr int RECT_MIN_CORNERS = StrokeRecognitionConstants::RECT_MIN_CORNERS;
 
 struct StrokeVariables {
     std::array<QPointF, RESAMPLE_POINTS> points{};

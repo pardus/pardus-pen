@@ -141,57 +141,75 @@ float TotalPathLength(const StrokeVariables &variables) {
     return totalLength;
 }
 
+float ChordTheta(const StrokeVariables &variables, int from, int to) {
+    float dx = variables.points[to].x() - variables.points[from].x();
+    float dy = variables.points[to].y() - variables.points[from].y();
+
+    return std::atan2(dy, dx) * 180.0f / M_PI;
+}
+
 void findTurnRegions(StrokeVariables &variables) {
+    // A corner is a local peak of the turn between the chords before and after a point.
+    // Chords span CORNER_CHORD_SPAN points, so jitter and slightly rounded corners add up
+    // to one strong turn instead of many small ones that fall under the threshold.
+    const int span = CORNER_CHORD_SPAN;
+    const int pointCount = variables.pointCount;
+    float chordTurn[RESAMPLE_POINTS] = {};
+
+    for (int i = span; i < pointCount - span; i++) {
+        float turn = ChordTheta(variables, i, i + span) - ChordTheta(variables, i - span, i);
+
+        if (turn > 180)
+            turn -= 360;
+
+        if (turn < -180)
+            turn += 360;
+
+        chordTurn[i] = turn;
+    }
+
     variables.turnRegionCount = 0;
-    bool inRegion = false;
-    int gapCount = 0;
-    const int MAX_GAP = 1;
 
-    for (int i = 0; i < variables.pointCount - 2; i++) {
-        float turn = std::abs(variables.deltaTheta[i]);
+    for (int i = span; i < pointCount - span; i++) {
+        float turn = std::abs(chordTurn[i]);
 
-        if (turn > MIN_CHANGE_DEGREE) {
-            if (!inRegion) {
-                variables.turnRegionStart[variables.turnRegionCount] = i;
-                variables.turnRegionSum[variables.turnRegionCount] = variables.deltaTheta[i];
-                inRegion = true;
-            } else {
-                variables.turnRegionSum[variables.turnRegionCount] += variables.deltaTheta[i];
-            }
+        if (turn < STRONG_REGION_TURN)
+            continue;
 
-            gapCount = 0;
-        } else if (inRegion) {
-            gapCount++;
+        bool isPeak = true;
 
-            if (gapCount > MAX_GAP) {
-                variables.turnRegionEnd[variables.turnRegionCount] = i - gapCount;
-                variables.turnRegionCount++;
+        for (int j = i - span; j <= i + span && isPeak; j++) {
+            if (j == i || j < span || j >= pointCount - span)
+                continue;
 
-                inRegion = false;
-                gapCount = 0;
-            }
+            float otherTurn = std::abs(chordTurn[j]);
+
+            // on a tie the earlier point is the peak
+            if (otherTurn > turn || (otherTurn == turn && j < i))
+                isPeak = false;
         }
+
+        if (!isPeak)
+            continue;
+
+        // the region grows over neighbours turning the same way with at least half the strength
+        int start = i;
+        int end = i;
+
+        while (start - 1 >= span && chordTurn[start - 1] * chordTurn[i] > 0 &&
+               std::abs(chordTurn[start - 1]) >= turn / 2)
+            start--;
+
+        while (end + 1 < pointCount - span && chordTurn[end + 1] * chordTurn[i] > 0 &&
+               std::abs(chordTurn[end + 1]) >= turn / 2)
+            end++;
+
+        // regions are kept as deltaTheta indices: deltaTheta[k] is the turn at point k + 1
+        int region = variables.turnRegionCount++;
+        variables.turnRegionStart[region] = start - 1;
+        variables.turnRegionEnd[region] = end - 1;
+        variables.turnRegionSum[region] = chordTurn[i];
     }
-
-    if (inRegion) {
-        variables.turnRegionEnd[variables.turnRegionCount] = variables.pointCount - 3 - gapCount;
-
-        variables.turnRegionCount++;
-    }
-
-    int validRegionCount = 0;
-    // we filter out the turn regions that do not meet the STRONG_REGION_TURN threshold
-    for (int i = 0; i < variables.turnRegionCount; i++) {
-        if (std::abs(variables.turnRegionSum[i]) >= STRONG_REGION_TURN) {
-            variables.turnRegionStart[validRegionCount] = variables.turnRegionStart[i];
-            variables.turnRegionEnd[validRegionCount] = variables.turnRegionEnd[i];
-            variables.turnRegionSum[validRegionCount] = variables.turnRegionSum[i];
-
-            validRegionCount++;
-        }
-    }
-
-    variables.turnRegionCount = validRegionCount;
 }
 
 float StraightnessScore(const StrokeFeatures &features, const StrokeVariables &variables) {
@@ -855,6 +873,134 @@ float ClosureScore(const StrokeFeatures &features, const StrokeVariables &variab
     return std::clamp(score, 0.0f, 1.0f) * 100.0f;
 }
 
+int ConvexHull(const StrokeVariables &variables, QPointF hull[]) {
+    // Andrew's monotone chain; hull needs room for 2 * pointCount points
+    std::array<QPointF, RESAMPLE_POINTS> sorted = variables.points;
+    const int pointCount = variables.pointCount;
+
+    std::sort(sorted.begin(), sorted.begin() + pointCount, [](const QPointF &a, const QPointF &b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+
+    auto cross = [](const QPointF &o, const QPointF &a, const QPointF &b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+
+    int size = 0;
+
+    for (int i = 0; i < pointCount; i++) {
+        while (size >= 2 && cross(hull[size - 2], hull[size - 1], sorted[i]) <= 0)
+            size--;
+
+        hull[size++] = sorted[i];
+    }
+
+    const int lowerSize = size + 1;
+
+    for (int i = pointCount - 2; i >= 0; i--) {
+        while (size >= lowerSize && cross(hull[size - 2], hull[size - 1], sorted[i]) <= 0)
+            size--;
+
+        hull[size++] = sorted[i];
+    }
+
+    // the last point is the first one again
+    return size - 1;
+}
+
+float PolygonArea(const QPointF polygon[], int count) {
+    float twiceArea = 0.0f;
+
+    for (int i = 0; i < count; i++) {
+        const QPointF &a = polygon[i];
+        const QPointF &b = polygon[(i + 1) % count];
+
+        twiceArea += a.x() * b.y() - b.x() * a.y();
+    }
+
+    return std::abs(twiceArea) / 2.0f;
+}
+
+float CalculateRectangleFillFit(float closureScore, const StrokeVariables &variables,
+                                StrokeResult &result) {
+    // A closed stroke with corners that fills most of its smallest enclosing rectangle is a
+    // rectangle, even when some corners are too round to be found one by one. A triangle fills
+    // about half of that rectangle; a circle fills pi / 4 of it, and a squarish one more, but
+    // a circle has no corners.
+    if (closureScore < RECT_MIN_CLOSURE || variables.turnRegionCount < RECT_MIN_CORNERS ||
+        variables.pointCount < 3)
+        return 0.0f;
+
+    QPointF hull[2 * RESAMPLE_POINTS];
+    int hullCount = ConvexHull(variables, hull);
+
+    if (hullCount < 3)
+        return 0.0f;
+
+    // the smallest enclosing rectangle has a side on one of the hull edges
+    float bestArea = -1.0f;
+    float bestUx = 1.0f, bestUy = 0.0f;
+    float bestMinU = 0.0f, bestMaxU = 0.0f, bestMinV = 0.0f, bestMaxV = 0.0f;
+
+    for (int i = 0; i < hullCount; i++) {
+        QPointF edge = hull[(i + 1) % hullCount] - hull[i];
+        float length = std::sqrt(edge.x() * edge.x() + edge.y() * edge.y());
+
+        if (length <= 0.0001f)
+            continue;
+
+        float ux = edge.x() / length;
+        float uy = edge.y() / length;
+        float minU = 0.0f, maxU = 0.0f, minV = 0.0f, maxV = 0.0f;
+
+        for (int j = 0; j < hullCount; j++) {
+            float u = hull[j].x() * ux + hull[j].y() * uy;
+            float v = -hull[j].x() * uy + hull[j].y() * ux;
+
+            if (j == 0 || u < minU) minU = u;
+            if (j == 0 || u > maxU) maxU = u;
+            if (j == 0 || v < minV) minV = v;
+            if (j == 0 || v > maxV) maxV = v;
+        }
+
+        float area = (maxU - minU) * (maxV - minV);
+
+        if (bestArea < 0.0f || area < bestArea) {
+            bestArea = area;
+            bestUx = ux;
+            bestUy = uy;
+            bestMinU = minU;
+            bestMaxU = maxU;
+            bestMinV = minV;
+            bestMaxV = maxV;
+        }
+    }
+
+    if (bestArea <= 0.0f)
+        return 0.0f;
+
+    float fill = PolygonArea(hull, hullCount) / bestArea;
+
+    if (fill < RECT_MIN_FILL)
+        return 0.0f;
+
+    auto toPoint = [&](float u, float v) {
+        return QPointF(u * bestUx - v * bestUy, u * bestUy + v * bestUx);
+    };
+
+    result.idealCorners[0] = toPoint(bestMinU, bestMinV);
+    result.idealCorners[1] = toPoint(bestMaxU, bestMinV);
+    result.idealCorners[2] = toPoint(bestMaxU, bestMaxV);
+    result.idealCorners[3] = toPoint(bestMinU, bestMaxV);
+
+    float theta = std::atan2(bestUy, bestUx) * 180.0f / M_PI;
+    result.idealEdgeTheta = {theta, theta + 90.0f, theta, theta + 90.0f};
+
+    CorrectRectangle(result);
+
+    return fill * 100.0f;
+}
+
 float noiseScore(const StrokeFeatures &features) {
     float noiseValue = features.totalAbsTurnDegree - std::abs(features.totalTurnDegree);
 
@@ -886,7 +1032,8 @@ float CircleScore(const StrokeScore &strokeScore, const StrokeFeatures &features
     else
         score -= 20.0;
 
-    score -= variables.turnRegionCount;
+    // corners are what tells a rounded square from a circle, their radius scores are close
+    score -= variables.turnRegionCount * CIRCLE_CORNER_PENALTY;
     return score;
 }
 
@@ -1229,6 +1376,15 @@ void calculateScore(StrokeScore &score, const StrokeFeatures &features,
     score.closureScore = ClosureScore(features, variables);
     score.triangleShapeFit = CalculateShapeFitTriangle(features, variables, result);
     score.squareShapeFit = CalculateShapeFitSquare(features, variables, result);
+
+    StrokeResult rectangle = result;
+    float rectangleFillFit = CalculateRectangleFillFit(score.closureScore, variables, rectangle);
+
+    if (rectangleFillFit > score.squareShapeFit) {
+        score.squareShapeFit = rectangleFillFit;
+        result = rectangle;
+    }
+
     score.circleRadiusScore = CalculateCircleRadiusDiff(variables, result) * 100;
 
     score.lineScore = LineScore(features);
