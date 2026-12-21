@@ -1,3 +1,25 @@
+pardus-pen (4.4.0) unstable; urgency=medium
+
+  [ the lost ]
+  * Improve rectangle ideal shape correction
+
+  [ Hugo Carvalho ]
+  * Update Portuguese translation
+
+  [ SirAtilotty ]
+  * Add ellipse shape tool
+
+  [ Ali Riza KESKIN ]
+  * Use center - radius for ellipse tool
+  * fix missing shapemenu icon update
+  * security: fix out-of-bounds read when loading .pen files
+  * fix: add missing dependency
+
+  [ Samet ]
+  * fix: scale widget for low resolution screens
+
+ -- Fatih Altun <fatih.altun@pardus.org.tr>  Mon, 21 Dec 2026 11:45:36 +0300
+
 pardus-pen (4.3.0) unstable; urgency=medium
 
   [ Robert Kirkman ]
