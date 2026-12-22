@@ -112,6 +112,7 @@ public:
     void addImage(QImage img);
     void setPen(int type);
     int getPen();
+    void setColor(QColor color);
     void setPenStyle(int type);
     int getPenStyle();
     void setLineStyle(int type);
