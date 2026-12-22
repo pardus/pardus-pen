@@ -167,7 +167,7 @@ void setupPenType(){
         if(! newCol.isValid()){
             return;
         }
-        drawing->pen.setColor(newCol);
+        drawing->setColor(newCol);
         set_string("color", newCol.name());
     });
     set_shortcut(toolButtons[COLORPICKER], Qt::Key_0, 0);

@@ -244,12 +244,7 @@ void DrawingWidget::setPen(int type){
             commitText();
         }
         penType = type;
-        QColor penColor = pen.color();
-        penColor.setAlpha(255);
-        if(type == MARKER){
-            penColor.setAlpha(127);
-        }
-        pen.setColor(penColor);
+        setColor(pen.color());
     }
     if(type != SELECTION){
         cropWidget->hide();
@@ -259,6 +254,13 @@ void DrawingWidget::setPen(int type){
 int DrawingWidget::getPen(){
     return penType;
 }
+
+// Only the marker is translucent, so alpha depends on the current tool
+void DrawingWidget::setColor(QColor color){
+    color.setAlpha(penType == MARKER ? 127 : 255);
+    pen.setColor(color);
+}
+
 void DrawingWidget::setPenStyle(int type){
     penStyle = type;
 }

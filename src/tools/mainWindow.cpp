@@ -95,13 +95,13 @@ protected:
         // color switch
         bool update = false;
         if (event->key() >= Qt::Key_1 && event->key() <= Qt::Key_7){
-            drawing->pen.setColor(colors[13 + event->key() - Qt::Key_1]);
+            drawing->setColor(colors[13 + event->key() - Qt::Key_1]);
             update = true;
         } else if (event->key() == Qt::Key_8){
-            drawing->pen.setColor(colors[0]);
+            drawing->setColor(colors[0]);
             update = true;
         } else if (event->key() == Qt::Key_9){
-            drawing->pen.setColor(colors[5]);
+            drawing->setColor(colors[5]);
              update = true;
         } else {
              do_shortcut(event->key(), event->modifiers());
