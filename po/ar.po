@@ -1,0 +1,119 @@
+# Arabic translations for pardus-pen package.
+# Copyright (C) 2026 THE pardus-pen'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the pardus-pen package.
+# effectedquill1 <142658081+effectedquill1@users.noreply.github.com>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: pardus-pen\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-09-25 08:15+0000\n"
+"PO-Revision-Date: 2026-12-22 14:30+0300\n"
+"Last-Translator: effectedquill1 <142658081+effectedquill1@users.noreply.github.com>\n"
+"Language-Team: Arabic\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+#: src/tools/background.cpp:67
+msgid "Images"
+msgstr "الصور"
+
+#: src/tools/background.cpp:68 src/tools/save-load.cpp:81
+#: src/tools/save-load.cpp:116
+msgid "All Files (*.*)"
+msgstr "كل الملفات (*.*)"
+
+#: src/tools/background.cpp:72
+msgid "Open Image File"
+msgstr "فتح ملف صورة"
+
+#: src/tools/background.cpp:92
+msgid "Go page"
+msgstr "الانتقال إلى صفحة"
+
+#: src/tools/background.cpp:93 src/SetupWidgets.cpp:375
+msgid "Page:"
+msgstr "الصفحة:"
+
+#: src/tools/mainWindow.cpp:78 src/tools/mainWindow.cpp:342 src/main.cpp:122
+msgid "Pardus Pen"
+msgstr "قلم باردوس"
+
+#: src/tools/mainWindow.cpp:79
+msgid "Exit"
+msgstr "خروج"
+
+#: src/tools/mainWindow.cpp:80
+msgid "Are you sure you want to exit?"
+msgstr "هل تريد الخروج حقًا؟"
+
+#: src/tools/save-load.cpp:73
+msgid "Saving. Please Wait..."
+msgstr "جارٍ الحفظ. يُرجى الانتظار..."
+
+#: src/tools/save-load.cpp:77 src/tools/save-load.cpp:112
+msgid "Pen Files (*.pen);;"
+msgstr "ملفات القلم (*.pen);;"
+
+#: src/tools/save-load.cpp:79 src/tools/save-load.cpp:114
+msgid "PDF Files (*.pdf);;"
+msgstr "ملفات PDF (*.pdf);;"
+
+#: src/tools/save-load.cpp:86
+msgid "Save File"
+msgstr "حفظ الملف"
+
+#: src/tools/save-load.cpp:120 src/utils/ScreenShot.cpp:112
+msgid "Open File"
+msgstr "فتح الملف"
+
+#: src/tools/pen.cpp:137 src/tools/update.cpp:54
+msgid "Size:"
+msgstr "الحجم:"
+
+#: src/tools/pen.cpp:163 src/widgets/Button.cpp:65
+msgid "Select Color"
+msgstr "اختيار اللون"
+
+#: src/utils/ScreenShot.cpp:109
+msgid "Screenshot Saved"
+msgstr "تم حفظ لقطة الشاشة"
+
+#: src/utils/ScreenShot.cpp:110
+msgid "Screenshot saved to:"
+msgstr "تم حفظ لقطة الشاشة في:"
+
+#: src/utils/ScreenShot.cpp:113
+msgid "Open Containing Folder"
+msgstr "فتح المجلد الحاوي"
+
+#: src/utils/ScreenShot.cpp:128
+msgid "Error Saving Screenshot"
+msgstr "خطأ في حفظ لقطة الشاشة"
+
+#: src/utils/ScreenShot.cpp:129
+msgid "Failed to save screenshot to:"
+msgstr "تعذّر حفظ لقطة الشاشة في:"
+
+#: src/SetupWidgets.cpp:118
+msgid "No"
+msgstr "لا"
+
+#: src/SetupWidgets.cpp:123
+msgid "Yes"
+msgstr "نعم"
+
+#: src/SetupWidgets.cpp:209
+msgid "Size: 10"
+msgstr "الحجم: 10"
+
+#: src/SetupWidgets.cpp:418
+msgid "Background:"
+msgstr "الخلفية:"
+
+#: src/SetupWidgets.cpp:542
+msgid "Are you sure you want to quit?"
+msgstr "هل تريد الخروج حقًا؟"

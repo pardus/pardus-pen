@@ -1,10 +1,12 @@
 [Desktop Entry]
 Version=1.0
 Name=Pardus Pen
+Name[ar]=قلم باردوس
 Name[pt]=Caneta Pardus
 Name[tr]=Pardus Kalem
 Type=Application
 Comment=Screen Drawing Tool
+Comment[ar]=أداة للرسم على الشاشة
 Comment[pt]=Ferramenta de desenho de ecrã
 Comment[tr]=Ekran Çizim Aracı
 Terminal=false
@@ -12,6 +14,7 @@ Exec=pardus-pen
 Icon=@ICON@
 Categories=Qt;Education;X-Pardus-Apps;
 GenericName=Screen Drawing Tool
+GenericName[ar]=أداة للرسم على الشاشة
 GenericName[pt]=Ferramenta de desenho de ecrã
 GenericName[tr]=Ekran Çizim Aracı
 MimeType=application/x-pardus-pen;application/pdf
