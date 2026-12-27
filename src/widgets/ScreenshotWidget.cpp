@@ -40,7 +40,7 @@ void ScreenshotWidget::mouseReleaseEvent(QMouseEvent *event) {
     startPos = QPoint(-1, -1);
     endPos = QPoint(-1, -1);
     repaint();
-    QTimer::singleShot(300, this, [&]() {
+    QTimer::singleShot(300, this, [this, pos1, pos2]() {
         cropScreenshot(pos1, pos2);
     });
 }
@@ -64,10 +64,47 @@ void ScreenshotWidget::paintEvent(QPaintEvent *) {
 }
 
 void ScreenshotWidget::cropScreenshot(QPoint startPos, QPoint endPos) {
-    QScreen *screen = QGuiApplication::primaryScreen();
+    QRect cropRect = QRect(startPos, endPos).normalized();
+    if (cropRect.width() <= 0 || cropRect.height() <= 0) {
+        return;
+    }
+
+    const QPoint globalTopLeft = geometry().topLeft() + cropRect.topLeft();
+    const QPoint globalCenter = geometry().topLeft() + cropRect.center();
+    QScreen *screen = QGuiApplication::screenAt(globalCenter);
+    if (!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    if (!screen) {
+        return;
+    }
+
+    const QRect globalRect = QRect(globalTopLeft, cropRect.size());
+    const QRect screenGeom = screen->geometry();
+    const QRect localRect = globalRect.translated(-screenGeom.topLeft()).intersected(
+        QRect(QPoint(0, 0), screenGeom.size())
+    );
+    if (localRect.isEmpty()) {
+        return;
+    }
+
     QPixmap originalPixmap = screen->grabWindow(0);
-    QRect cropRect(startPos, endPos);
-    QPixmap croppedPixmap = originalPixmap.copy(cropRect.normalized());
+    if (originalPixmap.isNull()) {
+        return;
+    }
+    const qreal dpr = originalPixmap.devicePixelRatio();
+    const QRect pixelRect(
+        qRound(localRect.x() * dpr),
+        qRound(localRect.y() * dpr),
+        qRound(localRect.width() * dpr),
+        qRound(localRect.height() * dpr)
+    );
+    const QRect boundedRect = pixelRect.intersected(originalPixmap.rect());
+    if (boundedRect.isEmpty()) {
+        return;
+    }
+    QPixmap croppedPixmap = originalPixmap.copy(boundedRect);
+    croppedPixmap.setDevicePixelRatio(dpr);
     crop_signal(croppedPixmap);
 }
 
