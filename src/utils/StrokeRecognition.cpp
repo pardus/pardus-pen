@@ -1,5 +1,242 @@
 #include "utils/StrokeRecognition.h"
 #include "widgets/DrawingWidget.h"
+#include <vector>
+
+namespace {
+
+float PointDist(const QPointF &a, const QPointF &b) {
+    return static_cast<float>(std::hypot(b.x() - a.x(), b.y() - a.y()));
+}
+
+float PolygonArea(const std::vector<QPointF> &poly) {
+    const int n = static_cast<int>(poly.size());
+    if (n < 3)
+        return 0.0f;
+    double twiceArea = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const QPointF &a = poly[i];
+        const QPointF &b = poly[(i + 1) % n];
+        twiceArea += a.x() * b.y() - b.x() * a.y();
+    }
+    return static_cast<float>(std::abs(twiceArea) * 0.5);
+}
+
+float TriangleArea3(const QPointF &a, const QPointF &b, const QPointF &c) {
+    return static_cast<float>(
+        std::abs((b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x())) * 0.5
+    );
+}
+
+std::vector<QPointF> SmoothStrokePoints(const std::vector<QPointF> &pts, bool closed, int passes) {
+    const int n = static_cast<int>(pts.size());
+    if (n < 5)
+        return pts;
+    std::vector<QPointF> cur = pts;
+    std::vector<QPointF> nxt(pts.size());
+    for (int pass = 0; pass < passes; ++pass) {
+        nxt = cur;
+        for (int i = 0; i < n; ++i) {
+            if (i == 0 || i == n - 1) {
+                if (closed && n >= 3) {
+                    const QPointF &p0 = cur[n - 2];
+                    const QPointF &p1 = cur[i];
+                    const QPointF &p2 = cur[1];
+                    nxt[i] = QPointF((p0.x() + 2.0 * p1.x() + p2.x()) * 0.25,
+                                     (p0.y() + 2.0 * p1.y() + p2.y()) * 0.25);
+                }
+                continue;
+            }
+            nxt[i] = QPointF((cur[i - 1].x() + 2.0 * cur[i].x() + cur[i + 1].x()) * 0.25,
+                             (cur[i - 1].y() + 2.0 * cur[i].y() + cur[i + 1].y()) * 0.25);
+        }
+        cur.swap(nxt);
+    }
+    return cur;
+}
+
+std::vector<QPointF> BuildConvexHull(const std::vector<QPointF> &input) {
+    if (input.size() < 3)
+        return {};
+    std::vector<QPointF> sorted = input;
+    std::sort(sorted.begin(), sorted.end(), [](const QPointF &a, const QPointF &b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+    auto cross = [](const QPointF &o, const QPointF &a, const QPointF &b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+    std::vector<QPointF> hull;
+    hull.reserve(sorted.size() * 2);
+    for (const QPointF &p : sorted) {
+        while (hull.size() >= 2 &&
+               cross(hull[hull.size() - 2], hull[hull.size() - 1], p) <= 0.0) {
+            hull.pop_back();
+        }
+        hull.push_back(p);
+    }
+    const size_t lowerSize = hull.size() + 1;
+    for (int i = static_cast<int>(sorted.size()) - 2; i >= 0; --i) {
+        const QPointF &p = sorted[static_cast<size_t>(i)];
+        while (hull.size() >= lowerSize &&
+               cross(hull[hull.size() - 2], hull[hull.size() - 1], p) <= 0.0) {
+            hull.pop_back();
+        }
+        hull.push_back(p);
+    }
+    if (!hull.empty())
+        hull.pop_back();
+    return hull;
+}
+
+// Visvalingam-Whyatt simplification on a closed convex polygon.
+std::vector<QPointF> SimplifyHullToK(const std::vector<QPointF> &hull, int targetK) {
+    std::vector<QPointF> poly = hull;
+    while (static_cast<int>(poly.size()) > targetK) {
+        const int m = static_cast<int>(poly.size());
+        float minArea = TriangleArea3(poly[m - 1], poly[0], poly[1]);
+        int minIdx = 0;
+        for (int i = 1; i < m; ++i) {
+            const float a = TriangleArea3(poly[(i - 1 + m) % m], poly[i], poly[(i + 1) % m]);
+            if (a < minArea) {
+                minArea = a;
+                minIdx = i;
+            }
+        }
+        poly.erase(poly.begin() + minIdx);
+    }
+    return poly;
+}
+
+float PointToSegmentDist(const QPointF &p, const QPointF &a, const QPointF &b, float *outT) {
+    const double dx = b.x() - a.x();
+    const double dy = b.y() - a.y();
+    const double len2 = dx * dx + dy * dy;
+    if (len2 <= 1e-8) {
+        if (outT)
+            *outT = 0.0f;
+        return PointDist(p, a);
+    }
+    const double rawT = ((p.x() - a.x()) * dx + (p.y() - a.y()) * dy) / len2;
+    const double t = std::clamp(rawT, 0.0, 1.0);
+    if (outT)
+        *outT = static_cast<float>(t);
+    return PointDist(p, QPointF(a.x() + t * dx, a.y() + t * dy));
+}
+
+struct Line2D {
+    double cx = 0.0;
+    double cy = 0.0;
+    double ux = 1.0;
+    double uy = 0.0;
+};
+
+bool FitLineTLS(const std::vector<QPointF> &pts, Line2D &outLine) {
+    const int n = static_cast<int>(pts.size());
+    if (n < 2)
+        return false;
+    double cx = 0.0;
+    double cy = 0.0;
+    for (const QPointF &p : pts) {
+        cx += p.x();
+        cy += p.y();
+    }
+    cx /= n;
+    cy /= n;
+    double sxx = 0.0;
+    double syy = 0.0;
+    double sxy = 0.0;
+    for (const QPointF &p : pts) {
+        const double dx = p.x() - cx;
+        const double dy = p.y() - cy;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+    }
+    if (sxx + syy <= 1e-8)
+        return false;
+    const double angle = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+    outLine.cx = cx;
+    outLine.cy = cy;
+    outLine.ux = std::cos(angle);
+    outLine.uy = std::sin(angle);
+    return true;
+}
+
+bool IntersectLines(const Line2D &l1, const Line2D &l2, QPointF &outPt) {
+    const double den = l1.ux * l2.uy - l1.uy * l2.ux;
+    if (std::fabs(den) < 1e-4)
+        return false;
+    const double t = ((l2.cx - l1.cx) * l2.uy - (l2.cy - l1.cy) * l2.ux) / den;
+    outPt = QPointF(l1.cx + t * l1.ux, l1.cy + t * l1.uy);
+    return true;
+}
+
+struct PolygonFitMetrics {
+    float meanDistNorm = 1.0f;
+    float p90DistNorm = 1.0f;
+    float perimeter = 0.0f;
+    std::vector<float> edgeCoverage;
+    std::vector<std::vector<QPointF>> edgePoints;
+};
+
+PolygonFitMetrics ComputePolygonMetrics(const std::vector<QPointF> &pts,
+                                        const std::vector<QPointF> &poly) {
+    PolygonFitMetrics metrics;
+    const int k = static_cast<int>(poly.size());
+    const int n = static_cast<int>(pts.size());
+    if (k < 3 || n == 0)
+        return metrics;
+    float perim = 0.0f;
+    for (int i = 0; i < k; ++i)
+        perim += PointDist(poly[i], poly[(i + 1) % k]);
+    if (perim <= 1e-4f)
+        return metrics;
+
+    constexpr int NUM_BINS = 5;
+    metrics.perimeter = perim;
+    metrics.edgePoints.resize(static_cast<size_t>(k));
+    std::vector<std::array<bool, NUM_BINS>> edgeBins(static_cast<size_t>(k));
+    std::vector<float> dists;
+    dists.reserve(pts.size());
+    double distSum = 0.0;
+
+    for (const QPointF &p : pts) {
+        float bestD = 0.0f;
+        int bestE = 0;
+        float bestT = 0.0f;
+        for (int e = 0; e < k; ++e) {
+            float t = 0.0f;
+            const float d = PointToSegmentDist(p, poly[e], poly[(e + 1) % k], &t);
+            if (e == 0 || d < bestD) {
+                bestD = d;
+                bestE = e;
+                bestT = t;
+            }
+        }
+        dists.push_back(bestD);
+        distSum += bestD;
+        metrics.edgePoints[static_cast<size_t>(bestE)].push_back(p);
+        const int bin = std::min(NUM_BINS - 1, static_cast<int>(bestT * NUM_BINS));
+        edgeBins[static_cast<size_t>(bestE)][static_cast<size_t>(bin)] = true;
+    }
+
+    std::sort(dists.begin(), dists.end());
+    metrics.meanDistNorm = static_cast<float>((distSum / n) / perim);
+    const size_t p90Idx = static_cast<size_t>(0.9 * static_cast<double>(n - 1));
+    metrics.p90DistNorm = dists[p90Idx] / perim;
+    metrics.edgeCoverage.resize(static_cast<size_t>(k));
+    for (int e = 0; e < k; ++e) {
+        int hit = 0;
+        for (int b = 0; b < NUM_BINS; ++b) {
+            if (edgeBins[static_cast<size_t>(e)][static_cast<size_t>(b)])
+                ++hit;
+        }
+        metrics.edgeCoverage[static_cast<size_t>(e)] =
+            static_cast<float>(hit) / static_cast<float>(NUM_BINS);
+    }
+    return metrics;
+}
+
+} // namespace
 
 bool resample(const QMap<long long, QPointF> &points, StrokeVariables &variables) {
     if (points.size() < 2)
@@ -1224,23 +1461,321 @@ void calculateFeatures(StrokeFeatures &features, const StrokeVariables &variable
     features.noise = noiseScore(features);
 }
 
+float CalculateTriangleHullFit(const std::vector<QPointF> &smoothed,
+                              const std::vector<QPointF> &hull,
+                              float closureRatio,
+                              StrokeResult &result) {
+    using namespace StrokeRecognitionConstants;
+    if (closureRatio > HULL_TRI_MAX_CLOSURE || hull.size() < 3 || smoothed.size() < 6)
+        return 0.0f;
+
+    const float hullArea = PolygonArea(hull);
+    if (hullArea <= 1e-3f)
+        return 0.0f;
+
+    std::vector<QPointF> approx = SimplifyHullToK(hull, 3);
+    if (approx.size() != 3)
+        return 0.0f;
+
+    const PolygonFitMetrics initMetrics = ComputePolygonMetrics(smoothed, approx);
+    if (initMetrics.perimeter <= 1e-3f)
+        return 0.0f;
+
+    std::array<Line2D, 3> refinedLines{};
+    for (int e = 0; e < 3; ++e) {
+        const QPointF &a = approx[static_cast<size_t>(e)];
+        const QPointF &b = approx[static_cast<size_t>((e + 1) % 3)];
+        std::vector<QPointF> interior;
+        for (const QPointF &p : initMetrics.edgePoints[static_cast<size_t>(e)]) {
+            float t = 0.0f;
+            PointToSegmentDist(p, a, b, &t);
+            if (t >= 0.12f && t <= 0.88f)
+                interior.push_back(p);
+        }
+        if (interior.size() < 3)
+            interior = initMetrics.edgePoints[static_cast<size_t>(e)];
+        if (!FitLineTLS(interior, refinedLines[static_cast<size_t>(e)]))
+            return 0.0f;
+    }
+
+    std::vector<QPointF> corners(3);
+    bool wildIntersection = false;
+    for (int i = 0; i < 3; ++i) {
+        QPointF pt;
+        if (!IntersectLines(refinedLines[static_cast<size_t>((i + 2) % 3)],
+                            refinedLines[static_cast<size_t>(i)], pt)) {
+            return 0.0f;
+        }
+        if (PointDist(pt, approx[static_cast<size_t>(i)]) > initMetrics.perimeter * 0.25f) {
+            wildIntersection = true;
+            break;
+        }
+        corners[static_cast<size_t>(i)] = pt;
+    }
+    if (wildIntersection)
+        corners = approx;
+
+    const PolygonFitMetrics metrics = ComputePolygonMetrics(smoothed, corners);
+    const float polyArea = PolygonArea(corners);
+    if (polyArea <= 1e-3f || metrics.perimeter <= 1e-3f)
+        return 0.0f;
+
+    if (polyArea / (metrics.perimeter * metrics.perimeter) < HULL_TRI_MIN_AREA_RATIO)
+        return 0.0f;
+
+    float minCov = metrics.edgeCoverage[0];
+    float covSum = 0.0f;
+    for (float c : metrics.edgeCoverage) {
+        minCov = std::min(minCov, c);
+        covSum += c;
+    }
+    if (minCov < HULL_MIN_EDGE_COVERAGE || (covSum / 3.0f) < 0.72f)
+        return 0.0f;
+
+    const float hullRatio = hullArea / polyArea;
+    if (hullRatio < HULL_TRI_MIN_RATIO || hullRatio > HULL_TRI_MAX_RATIO)
+        return 0.0f;
+
+    if (metrics.meanDistNorm > HULL_TRI_MAX_MEAN_DIST ||
+        metrics.p90DistNorm > HULL_TRI_MAX_P90_DIST) {
+        return 0.0f;
+    }
+
+    // Reject clear 4-sided polygons (e.g. trapezoids) whose hull approximation
+    // error drops sharply when keeping a 4th vertex.
+    if (hull.size() >= 4 && initMetrics.meanDistNorm > 0.012f) {
+        const std::vector<QPointF> quadApprox = SimplifyHullToK(hull, 4);
+        if (quadApprox.size() == 4) {
+            const PolygonFitMetrics quadMetrics = ComputePolygonMetrics(smoothed, quadApprox);
+            if (quadMetrics.meanDistNorm < initMetrics.meanDistNorm * 0.48f)
+                return 0.0f;
+        }
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        result.idealCorners[static_cast<size_t>(i)] = corners[static_cast<size_t>(i)];
+        const QPointF &a = corners[static_cast<size_t>(i)];
+        const QPointF &b = corners[static_cast<size_t>((i + 1) % 3)];
+        result.idealEdgeTheta[static_cast<size_t>(i)] =
+            static_cast<float>(std::atan2(b.y() - a.y(), b.x() - a.x()) * 180.0 / M_PI);
+    }
+
+    const float fit = std::max(0.0f, 1.0f - metrics.meanDistNorm / 0.045f);
+    const float areaScore = std::clamp((hullRatio - 0.76f) / 0.20f, 0.0f, 1.0f);
+    return (0.65f * fit + 0.35f * areaScore) * 100.0f;
+}
+
+float CalculateRectangleHullFit(const std::vector<QPointF> &smoothed,
+                                const std::vector<QPointF> &hull,
+                                float closureRatio,
+                                StrokeResult &result) {
+    using namespace StrokeRecognitionConstants;
+    if (closureRatio > HULL_RECT_MAX_CLOSURE || hull.size() < 4 || smoothed.size() < 6)
+        return 0.0f;
+
+    const float hullArea = PolygonArea(hull);
+    if (hullArea <= 1e-3f)
+        return 0.0f;
+
+    const int hCount = static_cast<int>(hull.size());
+    double bestArea = -1.0;
+    double bestUx = 1.0;
+    double bestUy = 0.0;
+    double bestMinU = 0.0, bestMaxU = 0.0, bestMinV = 0.0, bestMaxV = 0.0;
+
+    for (int i = 0; i < hCount; ++i) {
+        const QPointF edge = hull[static_cast<size_t>((i + 1) % hCount)] -
+                             hull[static_cast<size_t>(i)];
+        const double len = std::hypot(edge.x(), edge.y());
+        if (len <= 1e-4)
+            continue;
+        const double ux = edge.x() / len;
+        const double uy = edge.y() / len;
+        double minU = 0.0, maxU = 0.0, minV = 0.0, maxV = 0.0;
+        for (int j = 0; j < hCount; ++j) {
+            const QPointF &p = hull[static_cast<size_t>(j)];
+            const double u = p.x() * ux + p.y() * uy;
+            const double v = -p.x() * uy + p.y() * ux;
+            if (j == 0 || u < minU) minU = u;
+            if (j == 0 || u > maxU) maxU = u;
+            if (j == 0 || v < minV) minV = v;
+            if (j == 0 || v > maxV) maxV = v;
+        }
+        const double area = (maxU - minU) * (maxV - minV);
+        if (bestArea < 0.0 || area < bestArea) {
+            bestArea = area;
+            bestUx = ux;
+            bestUy = uy;
+            bestMinU = minU;
+            bestMaxU = maxU;
+            bestMinV = minV;
+            bestMaxV = maxV;
+        }
+    }
+
+    if (bestArea <= 1e-3)
+        return 0.0f;
+
+    auto toPoint = [&](double u, double v) {
+        return QPointF(u * bestUx - v * bestUy, u * bestUy + v * bestUx);
+    };
+    const std::vector<QPointF> corners = {
+        toPoint(bestMinU, bestMinV),
+        toPoint(bestMaxU, bestMinV),
+        toPoint(bestMaxU, bestMaxV),
+        toPoint(bestMinU, bestMaxV),
+    };
+
+    const float fill = hullArea / static_cast<float>(bestArea);
+    if (fill < HULL_RECT_MIN_FILL)
+        return 0.0f;
+
+    const PolygonFitMetrics metrics = ComputePolygonMetrics(smoothed, corners);
+    float minCov = metrics.edgeCoverage[0];
+    float covSum = 0.0f;
+    for (float c : metrics.edgeCoverage) {
+        minCov = std::min(minCov, c);
+        covSum += c;
+    }
+    if (minCov < HULL_MIN_EDGE_COVERAGE || (covSum / 4.0f) < 0.75f)
+        return 0.0f;
+
+    if (metrics.meanDistNorm > HULL_RECT_MAX_MEAN_DIST ||
+        metrics.p90DistNorm > HULL_RECT_MAX_P90_DIST) {
+        return 0.0f;
+    }
+
+    for (int i = 0; i < 4; ++i)
+        result.idealCorners[static_cast<size_t>(i)] = corners[static_cast<size_t>(i)];
+    const float theta = static_cast<float>(std::atan2(bestUy, bestUx) * 180.0 / M_PI);
+    result.idealEdgeTheta = {theta, theta + 90.0f, theta, theta + 90.0f};
+    CorrectRectangle(result);
+
+    const float fit = std::max(0.0f, 1.0f - metrics.meanDistNorm / 0.040f);
+    const float fillScore = std::clamp((fill - 0.78f) / 0.18f, 0.0f, 1.0f);
+    return (0.60f * fit + 0.40f * fillScore) * 100.0f;
+}
+
+float RelativeMeanRadialError(const std::vector<QPointF> &pts) {
+    const int n = static_cast<int>(pts.size());
+    if (n < 3)
+        return 1.0f;
+    double cx = 0.0;
+    double cy = 0.0;
+    for (const QPointF &p : pts) {
+        cx += p.x();
+        cy += p.y();
+    }
+    cx /= n;
+    cy /= n;
+    const QPointF center(cx, cy);
+    double sumR = 0.0;
+    std::vector<float> rads;
+    rads.reserve(pts.size());
+    for (const QPointF &p : pts) {
+        const float r = PointDist(p, center);
+        rads.push_back(r);
+        sumR += r;
+    }
+    const float meanR = static_cast<float>(sumR / n);
+    if (meanR <= 1e-4f)
+        return 1.0f;
+    double errSum = 0.0;
+    for (float r : rads)
+        errSum += std::abs(r - meanR);
+    return static_cast<float>((errSum / n) / meanR);
+}
+
 void calculateScore(StrokeScore &score, const StrokeFeatures &features,
-                    const StrokeVariables &variables, StrokeResult &result) {
+                    const StrokeVariables &variables, StrokeResult &result,
+                    float rawClosureRatio) {
     score.closureScore = ClosureScore(features, variables);
-    score.triangleShapeFit = CalculateShapeFitTriangle(features, variables, result);
-    score.squareShapeFit = CalculateShapeFitSquare(features, variables, result);
-    score.circleRadiusScore = CalculateCircleRadiusDiff(variables, result) * 100;
+
+    // Keep candidate geometry isolated so a lower-scoring shape never overwrites
+    // the winning shape's idealCorners.
+    StrokeResult triResult{};
+    StrokeResult sqResult{};
+    StrokeResult circResult{};
+
+    score.triangleShapeFit = CalculateShapeFitTriangle(features, variables, triResult);
+    score.squareShapeFit = CalculateShapeFitSquare(features, variables, sqResult);
+    score.circleRadiusScore = CalculateCircleRadiusDiff(variables, circResult) * 100;
 
     score.lineScore = LineScore(features);
     score.triangleScore = TriangleScore(score);
     score.squareScore = SquareScore(score);
     score.circleScore = CircleScore(score, features, variables);
+
+    float triHullScore = 0.0f;
+    float rectHullScore = 0.0f;
+    if (variables.pointCount >= 6 && features.totalLength > 1e-4f) {
+        std::vector<QPointF> pts;
+        pts.reserve(static_cast<size_t>(variables.pointCount));
+        for (int i = 0; i < variables.pointCount; ++i)
+            pts.push_back(variables.points[static_cast<size_t>(i)]);
+
+        const float closureRatio =
+            PointDist(pts.front(), pts.back()) / features.totalLength;
+        const float effClosure = std::min(closureRatio, rawClosureRatio);
+        const std::vector<QPointF> smoothed = SmoothStrokePoints(pts, closureRatio <= 0.22f, 2);
+        const std::vector<QPointF> hull = BuildConvexHull(smoothed);
+        const float gentleClosure =
+            std::clamp(1.0f - std::max(0.0f, closureRatio - 0.05f) / 0.25f, 0.0f, 1.0f) * 100.0f;
+
+        StrokeResult triHullResult{};
+        const float triHullFit = CalculateTriangleHullFit(smoothed, hull, effClosure, triHullResult);
+        if (triHullFit > 0.0f) {
+            triHullScore = triHullFit * 0.88f + gentleClosure * 0.12f;
+            if (triHullScore > score.triangleScore) {
+                score.triangleScore = triHullScore;
+                score.triangleShapeFit = triHullFit;
+                triResult = triHullResult;
+            }
+        }
+
+        StrokeResult rectHullResult{};
+        const float rectHullFit = CalculateRectangleHullFit(smoothed, hull, effClosure, rectHullResult);
+        if (rectHullFit > 0.0f) {
+            rectHullScore = rectHullFit * 0.88f + gentleClosure * 0.12f;
+            if (rectHullScore > score.squareScore) {
+                score.squareScore = rectHullScore;
+                score.squareShapeFit = rectHullFit;
+                sqResult = rectHullResult;
+            }
+        }
+
+        const float relRadErr = RelativeMeanRadialError(smoothed);
+        if (((triHullScore > MIN_SCORE || rectHullScore > MIN_SCORE) &&
+             relRadErr > StrokeRecognitionConstants::CIRCLE_POLY_ERR_THRESHOLD) ||
+            relRadErr > 0.10f) {
+            score.circleScore -= StrokeRecognitionConstants::CIRCLE_POLY_PENALTY;
+        }
+    }
+
+    score.decision = CalculateDecision(score);
+    if (score.decision == RECOG_TRIANGLE) {
+        result = triResult;
+    } else if (score.decision == RECOG_SQUARE) {
+        result = sqResult;
+    } else if (score.decision == RECOG_CIRCLE) {
+        result = circResult;
+    }
 }
 
-bool calculateProcess(const QMap<long long, QPointF> &points, StrokeVariables &variables) {
+bool calculateProcess(const QMap<long long, QPointF> &points, StrokeVariables &variables,
+                      float *outRawClosureRatio) {
     bool resampleOutput = resample(points, variables);
     if (!resampleOutput)
         return false;
+
+    if (outRawClosureRatio) {
+        const float rawLen = TotalPathLength(variables);
+        *outRawClosureRatio =
+            (rawLen > 1e-4f)
+                ? (PointDist(variables.points[0], variables.points[variables.pointCount - 1]) /
+                   rawLen)
+                : 1.0f;
+    }
 
     fixPointsForIntersection(variables);
     CalculateDeltaTheta(variables);
@@ -1258,25 +1793,23 @@ int stroke_recognition(const QMap<qint64, QPointF> &points, StrokeVariables &var
      * 3. Compute direction changes (delta theta).
      * 4. Detect turn regions (potential corners).
      * 5. Extract geometric features.
-     * 6. Classify the stroke.
-     * 7. Generate an ideal representation of the detected shape.
+     * 6. Classify the stroke (including smoothed hull-based triangle/rectangle fitting).
+     * 7. Generate an ideal representation of the winning shape without cross-shape overwrite.
      */
     StrokeFeatures features;
     variables = StrokeVariables{};
     result = StrokeResult{};
     StrokeScore score;
 
-    bool didsuccess = calculateProcess(points, variables);
+    float rawClosureRatio = 1.0f;
+    bool didsuccess = calculateProcess(points, variables, &rawClosureRatio);
 
     if (!didsuccess)
         return RECOG_UNKNOWN;
 
     calculateFeatures(features, variables);
 
-    calculateScore(score, features, variables, result);
-
-
-    score.decision = CalculateDecision(score);
+    calculateScore(score, features, variables, result, rawClosureRatio);
 
 #ifdef DEBUG
     printDebugLine(score, features, variables);

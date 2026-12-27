@@ -96,7 +96,12 @@ void WhiteBoard::updateTransform(){
         w = w*ratio;
         h = h*ratio;
     }
-    transformImage = img.scaled(w,h).transformed(transform);
+    if (w <= 0 || h <= 0) {
+        transformImage = QImage();
+        return;
+    }
+    transformImage = img.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                         .transformed(transform, Qt::SmoothTransformation);
 }
 
 void WhiteBoard::paintEvent(QPaintEvent *event) {

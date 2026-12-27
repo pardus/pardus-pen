@@ -17,6 +17,19 @@ constexpr int TOTAL_GROUP = 8;
 constexpr float ERROR_SCALE = 2.0f;
 constexpr float CIRCLE_ANGLE_THRESHOLD = 60.0f;
 constexpr float NOISE_TRESHOLD = 400.0f;
+constexpr float HULL_TRI_MAX_CLOSURE = 0.24f;
+constexpr float HULL_TRI_MIN_RATIO = 0.84f;
+constexpr float HULL_TRI_MAX_RATIO = 1.08f;
+constexpr float HULL_TRI_MAX_MEAN_DIST = 0.025f;
+constexpr float HULL_TRI_MAX_P90_DIST = 0.065f;
+constexpr float HULL_TRI_MIN_AREA_RATIO = 0.012f;
+constexpr float HULL_RECT_MAX_CLOSURE = 0.22f;
+constexpr float HULL_RECT_MIN_FILL = 0.82f;
+constexpr float HULL_RECT_MAX_MEAN_DIST = 0.025f;
+constexpr float HULL_RECT_MAX_P90_DIST = 0.065f;
+constexpr float HULL_MIN_EDGE_COVERAGE = 0.40f;
+constexpr float CIRCLE_POLY_ERR_THRESHOLD = 0.065f;
+constexpr float CIRCLE_POLY_PENALTY = 20.0f;
 }
 
 inline constexpr int RESAMPLE_POINTS = StrokeRecognitionConstants::RESAMPLE_POINTS;
